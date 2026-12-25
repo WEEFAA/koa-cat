@@ -14,6 +14,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -89,7 +90,7 @@ fn local_pointer(frame: Rect, mouse_x: f64, mouse_y: f64) -> (f64, f64) {
     (x, y)
 }
 
-/// JavaScript call sent to the overlay once per timer tick while the cat is on.
+/// JavaScript call carrying the latest pointer and sound state.
 /// `buttons` is the NSEvent.pressedMouseButtons bitmask (1 left, 2 right, 4 other).
 fn input_script(x: f64, y: f64, buttons: usize, sound: bool) -> String {
     format!(
@@ -123,6 +124,9 @@ struct Ivars {
     quit_item: Retained<NSMenuItem>,
     state: RefCell<State>,
     snap_ticks: Cell<u32>,
+    poll_timer: RefCell<Option<Retained<NSTimer>>>,
+    last_refresh: Cell<Option<Instant>>,
+    last_input: Cell<Option<(f64, f64, usize, bool)>>,
 }
 
 define_class!(
@@ -334,10 +338,13 @@ impl AppController {
                 frame: frame.array(),
             }),
             snap_ticks: Cell::new(0),
+            poll_timer: RefCell::new(None),
+            last_refresh: Cell::new(None),
+            last_input: Cell::new(None),
         });
         let controller: Retained<AppController> = unsafe { msg_send![super(alloc), init] };
 
-        // Targets are weak; the repeating timer below keeps the controller alive.
+        // Targets are weak; main holds the controller for the duration of app.run().
         unsafe {
             let target: &AnyObject = &controller;
             for item in [
@@ -351,22 +358,28 @@ impl AppController {
         }
         controller.refresh_menu();
 
-        // ── 60 Hz pointer poll (NSEvent, no permissions) ────────────────
+        if enabled {
+            controller.start_polling();
+            controller.ivars().window.orderFrontRegardless();
+        }
+        controller
+    }
+
+    fn start_polling(&self) {
+        let ivars = self.ivars();
+        ivars.last_refresh.set(None);
+        ivars.last_input.set(None);
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
                 1.0 / 60.0,
-                &controller,
+                self,
                 sel!(tick:),
                 None,
                 true,
             )
         };
         timer.setTolerance(0.003);
-
-        if enabled {
-            controller.ivars().window.orderFrontRegardless();
-        }
-        controller
+        *ivars.poll_timer.borrow_mut() = Some(timer);
     }
 
     fn refresh_menu(&self) {
@@ -408,11 +421,13 @@ impl AppController {
         self.refresh_menu();
         let ivars = self.ivars();
         if enabled {
-            if let Some(mtm) = MainThreadMarker::new() {
-                self.sync_screen_frame(mtm);
-            }
+            self.start_polling();
+            self.on_tick();
             ivars.window.orderFrontRegardless();
         } else {
+            if let Some(timer) = ivars.poll_timer.borrow_mut().take() {
+                timer.invalidate();
+            }
             self.eval_js(OFF_SCRIPT);
             ivars.window.orderOut(None);
         }
@@ -470,12 +485,29 @@ impl AppController {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
-        let frame = self.sync_screen_frame(mtm);
+        let now = Instant::now();
+        // Mouse state still polls at 60 Hz. Refresh display geometry and resend
+        // unchanged input once a second so a newly loaded page can initialize.
+        let refresh = ivars
+            .last_refresh
+            .get()
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(1));
+        let frame = if refresh {
+            ivars.last_refresh.set(Some(now));
+            self.sync_screen_frame(mtm)
+        } else {
+            let [x, y, w, h] = ivars.state.borrow().frame;
+            Rect { x, y, w, h }
+        };
         let mouse = NSEvent::mouseLocation();
         let (x, y) = local_pointer(frame, mouse.x, mouse.y);
         let buttons = NSEvent::pressedMouseButtons();
         let sound = ivars.state.borrow().sound;
-        self.eval_js(&input_script(x, y, buttons, sound));
+        let input = (x, y, buttons, sound);
+        if refresh || ivars.last_input.get() != Some(input) {
+            ivars.last_input.set(Some(input));
+            self.eval_js(&input_script(x, y, buttons, sound));
+        }
         self.maybe_snapshot();
     }
 
@@ -590,7 +622,6 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    // Kept alive by the repeating NSTimer scheduled in AppController::new.
     let _controller = AppController::new(mtm);
 
     app.run();

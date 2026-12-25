@@ -229,7 +229,11 @@
   let lastButtons = 0;
   let leftGesture = null;
   const DRAG_THRESHOLD = 4;
-  let lastAnim = 0;
+  let lastAnim = null;
+  let animationFrame = null;
+  let resting = false;
+  // Include the largest pose, shadow, and effects at the desktop pet scale.
+  const SURFACE_SIZE = 512;
 
   // A desktop pet should stay pet-sized: the overlay covers every display, so
   // scale must not grow with the window (the original web hero scaled up to
@@ -243,40 +247,45 @@
   }
 
   function clear() {
-    ctx.clearRect(0, 0, width, height);
+    ctx.clearRect(0, 0, SURFACE_SIZE, SURFACE_SIZE);
   }
 
   function resizeCanvas() {
     width = Math.max(1, window.innerWidth);
     height = Math.max(1, window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const pw = Math.max(1, Math.round(width * dpr));
-    const ph = Math.max(1, Math.round(height * dpr));
-    if (canvas.width !== pw || canvas.height !== ph) {
-      canvas.width = pw;
-      canvas.height = ph;
+    if (enabled) {
+      const pixels = Math.round(SURFACE_SIZE * dpr);
+      if (canvas.width !== pixels || canvas.height !== pixels) {
+        canvas.width = canvas.height = pixels;
+      }
+      const backingScale = pixels / SURFACE_SIZE;
+      ctx.setTransform(backingScale, 0, 0, backingScale, 0, 0);
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (controller) {
       controller.setBounds(width, height);
       controller.setScale(scale());
     }
-    lastAnim = 0;
+    lastAnim = null;
   }
 
   function draw(c) {
-    ctx.clearRect(0, 0, width, height);
+    const left = Math.round(c.x) - SURFACE_SIZE / 2;
+    const top = Math.round(c.y) - SURFACE_SIZE / 2;
+    canvas.style.transform = `translate(${left}px, ${top}px)`;
+    clear();
     CatRig.draw(ctx, c.pose, {
-      x: c.x,
-      y: c.y,
+      x: c.x - left,
+      y: c.y - top,
       scale: c.scale,
-      view: [0, 0, width, height],
+      view: [-left, -top, width - left, height - top],
     });
   }
 
   function enable(x, y) {
     enabled = true;
-    lastAnim = 0;
+    resting = false;
+    lastAnim = null;
     resizeCanvas();
     const px = clamp(x, 0, width);
     const py = clamp(y, 0, height);
@@ -294,18 +303,21 @@
     // Paint one frame immediately so the cat is visible on the very first tick.
     const c = controller.update(1 / 60, performance.now());
     draw(c);
+    animationFrame = requestAnimationFrame(frame);
   }
 
   function disable() {
     enabled = false;
+    cancelAnimationFrame(animationFrame);
+    animationFrame = null;
+    canvas.width = canvas.height = 1;
     leftGesture = null;
-    lastAnim = 0;
+    lastAnim = null;
     Sound.setActive(false);
     if (controller) {
       controller.pointerLeave();
       controller = null;
     }
-    clear();
   }
 
   window.__catInput = function (x, y, buttons, on, sound) {
@@ -324,6 +336,7 @@
     const now = performance.now();
     const px = clamp(x, 0, width);
     const py = clamp(y, 0, height);
+    resting = false;
     controller.pointerMove(px, py, now);
     const prev = lastButtons;
     lastButtons = cur;
@@ -351,20 +364,19 @@
 
   window.__catOff = function () {
     if (enabled) disable();
-    else clear();
   };
 
-  function frame() {
-    requestAnimationFrame(frame);
-    if (!enabled || !controller) {
-      lastAnim = 0;
-      return;
-    }
-    const now = performance.now();
-    const dt = lastAnim ? Math.min((now - lastAnim) / 1000, 0.05) : 1 / 60;
+  function frame(now) {
+    animationFrame = null;
+    if (!enabled || !controller) return;
+    animationFrame = requestAnimationFrame(frame);
+    const elapsed = lastAnim === null ? 1000 / 60 : now - lastAnim;
+    const interval = 1000 / (resting ? 30 : 60);
+    // Allow a little display-clock jitter around the target interval.
+    if (lastAnim !== null && elapsed < interval - 1) return;
     lastAnim = now;
-    if (dt <= 0) return;
-    const c = controller.update(dt, now);
+    const c = controller.update(Math.min(elapsed / 1000, 0.05), now);
+    resting = c.state === "idle" || c.state === "sit" || c.state === "sleep";
     Sound.frame(c.state);
     draw(c);
   }
@@ -373,5 +385,5 @@
   CatClips.animal = CatRig.animal || "cat";
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
-  requestAnimationFrame(frame);
+  canvas.width = canvas.height = 1;
 })();

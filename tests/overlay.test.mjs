@@ -7,10 +7,12 @@ const overlay = readFileSync(new URL("../web/overlay.js", import.meta.url), "utf
 
 test("desktop input grabs on drag, drops on release, and swats on click", () => {
   const actions = [];
+  const frames = new Map();
+  let nextFrame = 0;
   const controller = {
     setBounds() {},
     on() {},
-    update: () => ({}),
+    update: () => ({ x: 200, y: 300, state: "idle" }),
     pointerMove() {},
     pointerLeave() {},
     grab() {
@@ -25,12 +27,18 @@ test("desktop input grabs on drag, drops on release, and swats on click", () => 
     },
   };
   const window = { innerWidth: 800, innerHeight: 600, addEventListener() {} };
-  const canvas = { getContext: () => ({ clearRect() {}, setTransform() {} }) };
+  const canvas = { style: {}, getContext: () => ({ clearRect() {}, setTransform() {} }) };
 
   vm.runInNewContext(overlay, {
     window,
     document: { getElementById: () => canvas },
-    requestAnimationFrame() {},
+    requestAnimationFrame(callback) {
+      frames.set(++nextFrame, callback);
+      return nextFrame;
+    },
+    cancelAnimationFrame(id) {
+      frames.delete(id);
+    },
     performance: { now: () => 100 },
     JV: { voices: { cat: {} } },
     CatRig: { ANIMALS: {}, draw() {} },
@@ -39,7 +47,11 @@ test("desktop input grabs on drag, drops on release, and swats on click", () => 
   });
 
   const input = (x, buttons, on = true) => window.__catInput(x, 300, buttons, on, false);
+  assert.equal(frames.size, 0);
   input(200, 0);
+  assert.equal(frames.size, 1);
+  assert.equal(canvas.width, 512);
+  assert.equal(canvas.style.transform, "translate(-56px, 44px)");
   input(200, 1);
   input(202, 1);
   assert.deepEqual(actions, []);
@@ -56,6 +68,8 @@ test("desktop input grabs on drag, drops on release, and swats on click", () => 
   input(260, 0);
   input(260, 1);
   input(260, 1, false);
+  assert.equal(frames.size, 0);
+  assert.equal(canvas.width, 1);
   input(260, 1);
   input(280, 1);
   input(280, 0);
