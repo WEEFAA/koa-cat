@@ -1,0 +1,55 @@
+[package]
+name = "cat-cursor"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "A little black cat with personality that lives on your cursor — native macOS menu bar app"
+
+[dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", features = [
+  "NSArray",
+  "NSData",
+  "NSDate",
+  "NSGeometry",
+  "NSKeyValueCoding",
+  "NSRunLoop",
+  "NSTimer",
+  "NSURL",
+  "NSUserDefaults",
+  "NSValue",
+  "NSString",
+] }
+objc2-app-kit = { version = "0.3.2", features = [
+  "NSApplication",
+  "NSButton",
+  "NSColor",
+  "NSControl",
+  "NSEvent",
+  "NSGraphics",
+  "NSGraphicsContext",
+  "NSImage",
+  "NSMenu",
+  "NSMenuItem",
+  "NSResponder",
+  "NSScreen",
+  "NSStatusBar",
+  "NSStatusBarButton",
+  "NSStatusItem",
+  "NSView",
+  "NSWindow",
+] }
+objc2-web-kit = { version = "0.3.2", features = [
+  "WKFoundation",
+  "WKPreferences",
+  "WKWebView",
+  "WKWebViewConfiguration",
+  "WKWebsiteDataStore",
+] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
