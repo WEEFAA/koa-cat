@@ -1,4 +1,4 @@
-/* Cat Cursor — overlay runtime hosted inside the native AppKit app.
+/* Koa cursor — overlay runtime hosted inside the native AppKit app.
  *
  * The native host owns a click-through desktop window and polls the pointer
  * with NSEvent (no event taps, no accessibility permission). It pushes input

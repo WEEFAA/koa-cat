@@ -1,13 +1,13 @@
-# Cat Cursor for macOS
+# Koa cursor for macOS
 
 Build the menu bar app with Rust and the Xcode Command Line Tools.
 
 ```sh
 ./scripts/bundle.sh
-open "dist/Cat Cursor.app"
+open "dist/Koa cursor.app"
 ```
 
-Use **On** or **Off** from the Cat Cursor menu bar icon. Under **Tail**, choose
+Use **On** or **Off** from the Koa cursor menu bar icon. Under **Tail**, choose
 **Default** or **Plume**. Under **Mode**, choose **Energetic** (direct pointer
 following), **Lazy** (eases behind the pointer at a slower pace), or
 **Wonderer** (follows energetically when the pointer moves, then wanders around
@@ -22,7 +22,7 @@ tests.
 
 ## Browser development tools
 
-A little black cat with personality that lives on your cursor. This is a fully local, zero-dependency rebuild of the Cat Cursor single-page app: the canvas cat, 16 animation clips, synthesised Web Audio sounds, sprite-sheet studio, capture stage, and desktop easter eggs all run from files in this folder.
+A little black cat with personality that lives on your cursor. This is a fully local, zero-dependency rebuild of the Koa cursor single-page app: the canvas cat, 16 animation clips, synthesised Web Audio sounds, sprite-sheet studio, capture stage, and desktop easter eggs all run from files in this folder.
 
 - **Black cat first.** Fresh storage always starts with the **Black cat** selected.
 - **No third-party runtime requests.** No CDNs, Google Fonts, remote scripts, analytics, social links, or upstream domains. The server CSP sets `connect-src 'none'`.
@@ -96,9 +96,9 @@ Only three `localStorage` keys are used:
 
 | Key | Values |
 | --- | --- |
-| `cat-cursor-coat` | `black` or `orange` |
-| `cat-cursor-sound` | `on` or `off` |
-| `cat-cursor-volume` | `0`–`100` |
+| `koa-cursor-coat` | `black` or `orange` |
+| `koa-cursor-sound` | `on` or `off` |
+| `koa-cursor-volume` | `0`–`100` |
 
 Clear site data (or run `localStorage.clear()` in DevTools) to return to defaults: **black cat**, sound on, volume 50.
 
@@ -161,8 +161,8 @@ Manual browser verification on the local build (Chrome via preview, 1280×800) c
 
 - fresh storage starts with **Black cat** selected and the loading demo playing; only local resources load (`index.html`, `styles.css`, `app.js`, Figtree WOFF2); zero console errors;
 - pointer hover, left click, right click, and middle click move the cat and highlight the matching action chip; Load, Scroll, Drag yarn, Shake gently, Shake hard, and Rest demos animate and settle;
-- coat picker switches to Orange striped cat, persists in `cat-cursor-coat`, shows the "coming soon" toast for locked animals, and clears back to black;
-- sound button toggles and persists `off`/`on`; volume HUD opens with simulated volume keys and arrow keys update `cat-cursor-volume`;
+- coat picker switches to Orange striped cat, persists in `koa-cursor-coat`, shows the "coming soon" toast for locked animals, and clears back to black;
+- sound button toggles and persists `off`/`on`; volume HUD opens with simulated volume keys and arrow keys update `koa-cursor-volume`;
 - desktop `meow.txt`: right-click opens the macOS-style menu; **Open** shows the cat's text window;
 - `#sheet`: all 16 clips listed, facing buttons, speed, **Show bones**, pause/next/scrub, and frame strips update;
 - `#x-sheet` and `#x-mechanism`: capture overlay and tabs work, including the Mechanism layout with the shared player;
@@ -177,7 +177,7 @@ Manual browser verification on the local build (Chrome via preview, 1280×800) c
 
 ## Provenance and licensing
 
-This is a local rehome built from the publicly served Cat Cursor single-page client. The original minified bundle, pretty-printed reference, HTML, upstream font CSS, and downloaded images are kept under `reference/original/` for audit/provenance only; they are not included in the build and the server returns `404` for them.
+This is a local rehome built from the publicly served Koa cursor single-page client. The original minified bundle, pretty-printed reference, HTML, upstream font CSS, and downloaded images are kept under `reference/original/` for audit/provenance only; they are not included in the build and the server returns `404` for them.
 
 The underlying character design, illustration, animation, audio, and Figtree typeface remain the work of their respective creators. The Figtree fonts are used under the SIL Open Font License 1.1 (`assets/fonts/OFL.txt`). If you plan to redistribute or publish this build, confirm that you have the rights to reuse the original artwork and audio; replacing `assets/img/` and the embedded audio in `src/app.js` is sufficient to swap those assets out.
 

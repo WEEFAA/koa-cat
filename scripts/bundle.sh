@@ -6,11 +6,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-BIN_NAME="cat-cursor"
-APP_NAME="Cat Cursor"
+BIN_NAME="koa-cursor"
+APP_NAME="Koa cursor"
 APP="$ROOT/dist/$APP_NAME.app"
 WEB="$ROOT/dist/web"
-ICON_SRC="$ROOT/assets/img/cat-cursor-logo-mark.png"
+ICON_SRC="$ROOT/assets/img/koa-cursor-logo-mark.png"
 
 cargo build --release
 

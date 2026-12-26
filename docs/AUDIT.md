@@ -1,7 +1,7 @@
 # Audit and verification notes
 
 Date: 2026-12-25
-Scope: local rehome of the Cat Cursor single-page app into `/Users/aelfestijo/Projects/cat-cursor`
+Scope: local rehome of the Koa cursor single-page app in this workspace
 
 ## 1. Source review
 
@@ -16,8 +16,8 @@ The audit snapshot is preserved under `reference/original/` and is **not** part 
 | `app.pretty.js` | Prettier-formatted bundle used as extraction source |
 | `headers.txt`, `app.headers.txt` | Original response headers |
 | `figtree.css` | Upstream Google Fonts declaration |
-| `assetrs/cat-cursor-logo-mark.png` | 2048×2048 PNG |
-| `assetrs/cat-cursor-og.png` | 1200×630 PNG |
+| `assetrs/` logo mark | 2048×2048 PNG |
+| `assetrs/` OG image | 1200×630 PNG |
 
 ### What the original bundle contains
 
@@ -37,7 +37,7 @@ The audit snapshot is preserved under `reference/original/` and is **not** part 
 
 ### Original bundle static audit
 
-Searched the bundle for `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `eval`, `new Function`, dynamic `import(`, `postMessage`, `window.open`, `document.write`, `srcdoc`, `createObjectURL`, `new Audio`, `<audio`, `document.cookie`, `serviceWorker`, `getUserMedia` and absolute URLs. None of these appear. The only persistent browser state is three `localStorage` keys: `cat-cursor-coat`, `cat-cursor-sound`, `cat-cursor-volume`.
+Searched the bundle for `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `eval`, `new Function`, dynamic `import(`, `postMessage`, `window.open`, `document.write`, `srcdoc`, `createObjectURL`, `new Audio`, `<audio`, `document.cookie`, `serviceWorker`, `getUserMedia` and absolute URLs. None of these appear. The only persistent browser state is three `localStorage` keys: `koa-cursor-coat`, `koa-cursor-sound`, `koa-cursor-volume`.
 
 The live page offers 11 bottom action chips, a desktop `meow.txt` file simulation, a sprite-sheet studio, and a square capture stage reachable via `#x`, `#x-sheet`, and `#x-mechanism`.
 
@@ -108,8 +108,8 @@ Tested against `http://127.0.0.1:4173` in the owned Chrome preview tab at 1280×
 3. **Pointer moves.** Hovering at `(250,230)` walked the cat toward the pointer and highlighted **Move**.
 4. **Clicks.** Left click at `(480,310)` moved the cat and swatted (Left click highlight); right click at `(760,320)` raised the alert pose (Right click highlight); middle click at `(260,500)` performed the double-paw reaction (Middle click highlight).
 5. **Action chips.** Load, Scroll, Drag yarn, Shake gently, Shake hard, and Rest all animated and highlighted; after Rest the cat slept and woke on the next pointer/interaction. Drag yarn ran the full loop and settled back to rest.
-6. **Coat picker.** Orange striped cat selected, rendered, and stored `cat-cursor-coat=orange`; selecting Brown dog showed the "Coming soon / on its way" toast and did not change coat; Black cat restored and stored `black`; reloading with orange restored orange; removing the key returned black.
-7. **Sound / volume.** Sound button toggled `aria-pressed`, changed the icon, and stored `cat-cursor-sound=off/on`. Simulated Volume Down key opened the volume HUD; ArrowDown on the focused slider stored `cat-cursor-volume=48` and announced value 48 to assistive tech.
+6. **Coat picker.** Orange striped cat selected, rendered, and stored `koa-cursor-coat=orange`; selecting Brown dog showed the "Coming soon / on its way" toast and did not change coat; Black cat restored and stored `black`; reloading with orange restored orange; removing the key returned black.
+7. **Sound / volume.** Sound button toggled `aria-pressed`, changed the icon, and stored `koa-cursor-sound=off/on`. Simulated Volume Down key opened the volume HUD; ArrowDown on the focused slider stored `koa-cursor-volume=48` and announced value 48 to assistive tech.
 8. **Desktop easter egg.** Double-clicking `meow.txt` selected it; right-clicking it opened the macOS-style menu (`Open`, `Open With`, `Move to Trash`, `Get Info`, `Rename`, …); clicking **Open** spawned the `meow.txt` window with the cat's to-do list. File/menu logic is otherwise untouched from the original bundle.
 9. **Sprite sheet.** `#sheet` listed all 16 clips, with 8 facing buttons, speed `0.25x/0.5x/1x`, Show bones, pause/next/previous, frame scrubber, and 16 frame strips. Selecting Roll, facing up-right, speed 0.5x, Show bones, pause, next, and scrub worked; bones overlay rendered on both the player and strips.
 10. **Capture stage.** `#x-sheet` showed the square 4×4 sprite sheet with Playground/Sprite sheet/Mechanism tabs and `html.post`; clicking Mechanism navigated to `#x-mechanism` with the player and controls inside the square.

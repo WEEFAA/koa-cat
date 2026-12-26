@@ -1,9 +1,9 @@
 {
-  "name": "cat-cursor",
+  "name": "koa-cursor",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A self-hosted, offline-friendly black cat cursor companion with a procedural sprite-sheet studio.",
+  "description": "A self-hosted, offline-friendly black cat desktop companion with a procedural sprite-sheet studio.",
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "npm run build && node scripts/serve.mjs",

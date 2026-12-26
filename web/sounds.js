@@ -1,4 +1,4 @@
-/* Cat Cursor — embedded sound bank (base64 MP3 loops + one-shots).
+/* Koa cursor — embedded sound bank (base64 MP3 loops + one-shots).
  * Local data only; extracted from the original offline web build. No network requests.
  */
 const JV = {

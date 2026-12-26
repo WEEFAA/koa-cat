@@ -385,7 +385,7 @@ if (window.FontFace)
     d = function (A) {
       clearTimeout(M.back), (M.level = aq(A, 0, 100)), _(M.level), hA();
       try {
-        localStorage.setItem("cat-cursor-volume", M.level);
+        localStorage.setItem("koa-cursor-volume", M.level);
       } catch {}
     },
     DA = function () {
@@ -1174,7 +1174,7 @@ if (window.FontFace)
     QA = document.documentElement,
     lA = matchMedia("(prefers-reduced-motion: reduce)");
   QA.classList.add("live"), QA.style.setProperty("--tilt", VA);
-  const OA = "cat-cursor-coat",
+  const OA = "koa-cursor-coat",
     jA = () => CatRig.ANIMALS[CatRig.animal],
     Gq = () => jA().kind || CatRig.animal,
     Iq = (A) => !!CatRig.COATS[A].animal;
@@ -1696,7 +1696,7 @@ if (window.FontFace)
   }),
     UA("move-load").setAttribute("aria-keyshortcuts", "L");
   const MV = (() => {
-    const A = "cat-cursor-sound",
+    const A = "koa-cursor-sound",
       e = {},
       a = {},
       c = {};
@@ -1889,7 +1889,7 @@ if (window.FontFace)
     back: 0,
   };
   try {
-    const A = localStorage.getItem("cat-cursor-volume");
+    const A = localStorage.getItem("koa-cursor-volume");
     A != null && A >= 0 && A <= 100 && (M.level = +A);
   } catch {}
   addEventListener(

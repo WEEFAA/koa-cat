@@ -22,7 +22,6 @@ const ENGINE_MODULES = [
 const PRODUCTION_TEXT_FILES = ["index.html", "styles.css", "app.js"];
 const ORIGINAL_IDENTIFIERS = [
   "vercel.app",
-  "cat-cursor-xi",
   "fonts.googleapis",
   "fonts.gstatic",
   "x.com/",
@@ -51,7 +50,7 @@ const FORBIDDEN_APIS = [
 
 test("built app.js contains every current engine module and the app shell", () => {
   const bundle = read("app.js");
-  assert.match(bundle, /Cat Cursor — local self-hosted build/);
+  assert.match(bundle, /Koa cursor — local self-hosted build/);
   for (const name of ENGINE_MODULES) {
     const source = read(`src/engine/${name}`).trimEnd();
     assert.ok(bundle.includes(source), `app.js is missing src/engine/${name}; run npm run build`);
@@ -95,8 +94,8 @@ test("index.html loads only local assets and declares a strict CSP", () => {
     );
   }
   assert.ok(exists("assets/img/favicon.svg"));
-  assert.ok(exists("assets/img/cat-cursor-logo-mark.png"));
-  assert.ok(exists("assets/img/cat-cursor-og.png"));
+  assert.ok(exists("assets/img/koa-cursor-logo-mark.png"));
+  assert.ok(exists("assets/img/koa-cursor-og.png"));
   assert.ok(exists("assets/fonts/figtree-latin.woff2"));
   assert.ok(exists("assets/fonts/figtree-latin-ext.woff2"));
   assert.match(html, /<meta http-equiv="Content-Security-Policy" content="([^"]+)"/);
@@ -142,7 +141,7 @@ test("required local media assets are present and valid", () => {
   const license = read("assets/fonts/OFL.txt");
   assert.match(license, /SIL Open Font License/i);
 
-  for (const name of ["cat-cursor-logo-mark.png", "cat-cursor-og.png"]) {
+  for (const name of ["koa-cursor-logo-mark.png", "koa-cursor-og.png"]) {
     const png = readFileSync(path.join(ROOT, "assets/img", name));
     assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", `${name} must be a PNG`);
     assert.ok(png.length > 10_000);

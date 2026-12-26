@@ -1,4 +1,4 @@
-//! Cat Cursor — native macOS menu-bar app.
+//! Koa cursor — native macOS menu-bar app.
 //!
 //! A small Rust/AppKit host that:
 //!   • owns a transparent, click-through desktop overlay window that spans
@@ -38,7 +38,7 @@ const DEFAULT_ENABLED_KEY: &str = "catEnabled";
 const SOUND_ENABLED_KEY: &str = "soundEnabled";
 const PLUME_TAIL_KEY: &str = "plumeTail";
 const MODE_KEY: &str = "catModeIdx";
-const WEB_DIR_ENV: &str = "CAT_CURSOR_WEB_DIR";
+const WEB_DIR_ENV: &str = "KOA_CURSOR_WEB_DIR";
 
 // ── Modes ──────────────────────────────────────────────────────────────────
 
@@ -138,7 +138,7 @@ define_class! {
     // main-thread-only because it owns AppKit and WebKit objects.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "CatCursorController"]
+    #[name = "KoaCursorController"]
     #[ivars = Ivars]
     struct AppController;
 
@@ -326,17 +326,17 @@ impl AppController {
         if let Some(button) = status_item.button(mtm) {
             if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                 ns_string!("cat.fill"),
-                Some(ns_string!("Cat Cursor")),
+                Some(ns_string!("Koa cursor")),
             ) {
                 image.setTemplate(true);
                 button.setImage(Some(&image));
             } else {
                 button.setTitle(ns_string!("Cat"));
             }
-            button.setToolTip(Some(ns_string!("Cat Cursor")));
+            button.setToolTip(Some(ns_string!("Koa cursor")));
         }
 
-        let menu = NSMenu::initWithTitle(mtm.alloc::<NSMenu>(), ns_string!("Cat Cursor"));
+        let menu = NSMenu::initWithTitle(mtm.alloc::<NSMenu>(), ns_string!("Koa cursor"));
         menu.setAutoenablesItems(false);
 
         let on_item = unsafe {
@@ -441,7 +441,7 @@ impl AppController {
         let quit_item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc::<NSMenuItem>(),
-                ns_string!("Quit Cat Cursor"),
+                ns_string!("Quit Koa cursor"),
                 Some(sel!(quitApp:)),
                 ns_string!("q"),
             )
@@ -717,12 +717,12 @@ impl AppController {
         self.maybe_snapshot();
     }
 
-    /// Opt-in smoke-test hook: with CAT_CURSOR_SNAPSHOT=/path/out.tiff set,
+    /// Opt-in smoke-test hook: with KOA_CURSOR_SNAPSHOT=/path/out.tiff set,
     /// capture the WKWebView's own pixels once after it has loaded. This uses
     /// the public WKWebView snapshot API and is inert unless the env var is set.
     fn maybe_snapshot(&self) {
         static SNAPSHOT_PATH: OnceLock<Option<String>> = OnceLock::new();
-        let Some(path) = SNAPSHOT_PATH.get_or_init(|| std::env::var("CAT_CURSOR_SNAPSHOT").ok())
+        let Some(path) = SNAPSHOT_PATH.get_or_init(|| std::env::var("KOA_CURSOR_SNAPSHOT").ok())
         else {
             return;
         };
@@ -737,7 +737,7 @@ impl AppController {
         let path = path.clone();
         let handler = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
             if image.is_null() {
-                eprintln!("CAT_CURSOR_SNAPSHOT: snapshot returned no image");
+                eprintln!("KOA_CURSOR_SNAPSHOT: snapshot returned no image");
                 return;
             }
             let image = unsafe { &*image };
@@ -745,7 +745,7 @@ impl AppController {
                 .TIFFRepresentation()
                 .map(|tiff| tiff.writeToFile_atomically(&NSString::from_str(&path), true))
                 .unwrap_or(false);
-            eprintln!("CAT_CURSOR_SNAPSHOT: wrote={wrote} path={path}");
+            eprintln!("KOA_CURSOR_SNAPSHOT: wrote={wrote} path={path}");
         });
         unsafe {
             self.ivars()
@@ -818,7 +818,7 @@ fn resolve_web_dir() -> PathBuf {
 
 fn main() {
     let Some(mtm) = MainThreadMarker::new() else {
-        eprintln!("cat-cursor must run on the main thread");
+        eprintln!("koa-cursor must run on the main thread");
         std::process::exit(1);
     };
 

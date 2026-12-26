@@ -160,7 +160,7 @@ if (isMain) {
   const port = process.env.PORT === undefined ? DEFAULT_PORT : Number(process.env.PORT);
   startStaticServer({ port })
     .then(({ server, port: bound }) => {
-      console.log(`\n  Cat Cursor is running at http://${HOST}:${bound}\n  Local only. Press Ctrl+C to stop.\n`);
+      console.log(`\n  Koa cursor is running at http://${HOST}:${bound}\n  Local only. Press Ctrl+C to stop.\n`);
       for (const signal of ["SIGINT", "SIGTERM"]) {
         process.on(signal, () => server.close(() => process.exit(0)));
       }

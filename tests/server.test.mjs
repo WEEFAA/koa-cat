@@ -76,8 +76,8 @@ for (const [url, file, contentType, cache] of [
   ["/app.js", "app.js", "text/javascript; charset=utf-8", "no-cache"],
   ["/assets/fonts/figtree-latin.woff2", "assets/fonts/figtree-latin.woff2", "font/woff2", "public, max-age=3600"],
   ["/assets/fonts/figtree-latin-ext.woff2", "assets/fonts/figtree-latin-ext.woff2", "font/woff2", "public, max-age=3600"],
-  ["/assets/img/cat-cursor-logo-mark.png", "assets/img/cat-cursor-logo-mark.png", "image/png", "public, max-age=3600"],
-  ["/assets/img/cat-cursor-og.png", "assets/img/cat-cursor-og.png", "image/png", "public, max-age=3600"],
+  ["/assets/img/koa-cursor-logo-mark.png", "assets/img/koa-cursor-logo-mark.png", "image/png", "public, max-age=3600"],
+  ["/assets/img/koa-cursor-og.png", "assets/img/koa-cursor-og.png", "image/png", "public, max-age=3600"],
   ["/assets/img/favicon.svg", "assets/img/favicon.svg", "image/svg+xml", "public, max-age=3600"],
 ]) {
   test(`GET ${url} serves the local asset`, async () => {
