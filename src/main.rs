@@ -7,7 +7,7 @@
 //!     no accessibility/input-monitoring prompt);
 //!   • hosts the local cat engine inside a WKWebView with a non-persistent
 //!     data store, loading only bundled files;
-//!   • exposes a menu-bar icon with On / Off and Sound controls.
+//!   • exposes a menu-bar icon with On / Off, Sound, Tail, and Mode controls.
 //!
 //! There is no local server, no network access, and no npm/Node runtime.
 
@@ -23,13 +23,12 @@ use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThr
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSAutoresizingMaskOptions, NSBackingStoreType,
     NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSImage,
-    NSMenu, NSMenuItem, NSScreen, NSStatusBar, NSStatusItem,
-    NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
-    NSVariableStatusItemLength,
+    NSMenu, NSMenuItem, NSScreen, NSStatusBar, NSStatusItem, NSStatusWindowLevel,
+    NSVariableStatusItemLength, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_foundation::{
     ns_string, NSBundle, NSError, NSNumber, NSObjectNSKeyValueCoding, NSPoint, NSRect, NSSize,
-    NSString, NSTimer, NSURL, NSUserDefaults,
+    NSString, NSTimer, NSUserDefaults, NSURL,
 };
 use objc2_web_kit::{
     WKAudiovisualMediaTypes, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
@@ -37,7 +36,33 @@ use objc2_web_kit::{
 
 const DEFAULT_ENABLED_KEY: &str = "catEnabled";
 const SOUND_ENABLED_KEY: &str = "soundEnabled";
+const PLUME_TAIL_KEY: &str = "plumeTail";
+const MODE_KEY: &str = "catModeIdx";
 const WEB_DIR_ENV: &str = "CAT_CURSOR_WEB_DIR";
+
+// ── Modes ──────────────────────────────────────────────────────────────────
+
+/// App modes: how the cat follows/behaves relative to the cursor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Energetic = 0, // direct mouse following (default)
+    Lazy = 1,      // mouse following with smoothing lag
+    Wonderer = 2,  // follow when moving; wander when still
+}
+
+impl Mode {
+    fn from_index(index: isize) -> Self {
+        match index {
+            1 => Mode::Lazy,
+            2 => Mode::Wonderer,
+            _ => Mode::Energetic,
+        }
+    }
+
+    fn index(self) -> isize {
+        self as isize
+    }
+}
 
 // ── Pure geometry / input helpers (unit-tested below) ─────────────────────
 
@@ -90,16 +115,17 @@ fn local_pointer(frame: Rect, mouse_x: f64, mouse_y: f64) -> (f64, f64) {
     (x, y)
 }
 
-/// JavaScript call carrying the latest pointer and sound state.
+/// JavaScript call carrying the latest pointer, preferences, and mode.
 /// `buttons` is the NSEvent.pressedMouseButtons bitmask (1 left, 2 right, 4 other).
-fn input_script(x: f64, y: f64, buttons: usize, sound: bool) -> String {
+fn input_script(x: f64, y: f64, buttons: usize, sound: bool, plume: bool, mode: Mode) -> String {
     format!(
-        "window.__catInput&&window.__catInput({:.2},{:.2},{},{},{});",
+        "window.__catInput&&window.__catInput({:.2},{:.2},{},1,{},{},{});",
         x,
         y,
         buttons,
-        1,
-        if sound { 1 } else { 0 }
+        u8::from(sound),
+        u8::from(plume),
+        mode.index()
     )
 }
 
@@ -107,29 +133,7 @@ const OFF_SCRIPT: &str = "window.__catOff&&window.__catOff();";
 
 // ── Controller state ──────────────────────────────────────────────────────
 
-struct State {
-    enabled: bool,
-    sound: bool,
-    /// Last union frame applied to the window, as [x, y, w, h].
-    frame: [f64; 4],
-}
-
-struct Ivars {
-    window: Retained<NSWindow>,
-    web: Retained<WKWebView>,
-    _status_item: Retained<NSStatusItem>,
-    on_item: Retained<NSMenuItem>,
-    off_item: Retained<NSMenuItem>,
-    sound_item: Retained<NSMenuItem>,
-    quit_item: Retained<NSMenuItem>,
-    state: RefCell<State>,
-    snap_ticks: Cell<u32>,
-    poll_timer: RefCell<Option<Retained<NSTimer>>>,
-    last_refresh: Cell<Option<Instant>>,
-    last_input: Cell<Option<(f64, f64, usize, bool)>>,
-}
-
-define_class!(
+define_class! {
     // SAFETY: NSObject has no subclassing requirements; the controller is
     // main-thread-only because it owns AppKit and WebKit objects.
     #[unsafe(super(NSObject))]
@@ -159,6 +163,31 @@ define_class!(
             self.flip_sound();
         }
 
+        #[unsafe(method(selectDefaultTail:))]
+        fn select_default_tail(&self, _sender: Option<&AnyObject>) {
+            self.set_plume(false);
+        }
+
+        #[unsafe(method(selectPlumeTail:))]
+        fn select_plume_tail(&self, _sender: Option<&AnyObject>) {
+            self.set_plume(true);
+        }
+
+        #[unsafe(method(selectEnergetic:))]
+        fn select_energetic(&self, _sender: Option<&AnyObject>) {
+            self.set_mode(Mode::Energetic);
+        }
+
+        #[unsafe(method(selectLazy:))]
+        fn select_lazy(&self, _sender: Option<&AnyObject>) {
+            self.set_mode(Mode::Lazy);
+        }
+
+        #[unsafe(method(selectWonderer:))]
+        fn select_wonderer(&self, _sender: Option<&AnyObject>) {
+            self.set_mode(Mode::Wonderer);
+        }
+
         #[unsafe(method(quitApp:))]
         fn quit_app(&self, _sender: Option<&AnyObject>) {
             if let Some(mtm) = MainThreadMarker::new() {
@@ -166,9 +195,38 @@ define_class!(
             }
         }
     }
-);
+}
 
 unsafe impl NSObjectProtocol for AppController {}
+
+struct State {
+    enabled: bool,
+    sound: bool,
+    plume: bool,
+    mode: Mode,
+    /// Last union frame applied to the window, as [x, y, w, h].
+    frame: [f64; 4],
+}
+
+struct Ivars {
+    window: Retained<NSWindow>,
+    web: Retained<WKWebView>,
+    _status_item: Retained<NSStatusItem>,
+    on_item: Retained<NSMenuItem>,
+    off_item: Retained<NSMenuItem>,
+    sound_item: Retained<NSMenuItem>,
+    default_tail_item: Retained<NSMenuItem>,
+    plume_tail_item: Retained<NSMenuItem>,
+    quit_item: Retained<NSMenuItem>,
+    mode_energetic_item: Retained<NSMenuItem>,
+    mode_lazy_item: Retained<NSMenuItem>,
+    mode_wonderer_item: Retained<NSMenuItem>,
+    state: RefCell<State>,
+    snap_ticks: Cell<u32>,
+    poll_timer: RefCell<Option<Retained<NSTimer>>>,
+    last_refresh: Cell<Option<Instant>>,
+    last_input: Cell<Option<(f64, f64, usize, bool, bool, Mode)>>,
+}
 
 impl AppController {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
@@ -181,6 +239,8 @@ impl AppController {
             .objectForKey(ns_string!(SOUND_ENABLED_KEY))
             .map(|_| defaults.boolForKey(ns_string!(SOUND_ENABLED_KEY)))
             .unwrap_or(true);
+        let plume = defaults.boolForKey(ns_string!(PLUME_TAIL_KEY));
+        let mode = Mode::from_index(defaults.integerForKey(ns_string!(MODE_KEY)));
 
         let frame = current_screen_frame(mtm);
         let ns_frame = ns_rect(frame);
@@ -258,8 +318,7 @@ impl AppController {
         let html_path = web_dir.join("overlay.html");
         let html_url = NSURL::fileURLWithPath(&NSString::from_str(&path_string(&html_path)));
         let dir_url = NSURL::fileURLWithPath(&NSString::from_str(&path_string(&web_dir)));
-        let _navigation =
-            unsafe { web.loadFileURL_allowingReadAccessToURL(&html_url, &dir_url) };
+        let _navigation = unsafe { web.loadFileURL_allowingReadAccessToURL(&html_url, &dir_url) };
 
         // ── Menu bar item ────────────────────────────────────────────────
         let status_item =
@@ -304,6 +363,81 @@ impl AppController {
                 ns_string!(""),
             )
         };
+        let tail_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                ns_string!("Tail"),
+                None,
+                ns_string!(""),
+            )
+        };
+        let default_tail_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                ns_string!("Default"),
+                Some(sel!(selectDefaultTail:)),
+                ns_string!(""),
+            )
+        };
+        let plume_tail_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                ns_string!("Plume"),
+                Some(sel!(selectPlumeTail:)),
+                ns_string!(""),
+            )
+        };
+        let tail_menu = NSMenu::initWithTitle(mtm.alloc::<NSMenu>(), ns_string!("Tail"));
+        tail_menu.setAutoenablesItems(false);
+        tail_menu.addItem(&default_tail_item);
+        tail_menu.addItem(&plume_tail_item);
+        tail_item.setSubmenu(Some(&tail_menu));
+
+        // Mode menu items
+        let mode_energetic_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                ns_string!("Energetic"),
+                Some(sel!(selectEnergetic:)),
+                ns_string!(""),
+            )
+        };
+        let mode_lazy_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                ns_string!("Lazy"),
+                Some(sel!(selectLazy:)),
+                ns_string!(""),
+            )
+        };
+        let mode_wonderer_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                ns_string!("Wonderer"),
+                Some(sel!(selectWonderer:)),
+                ns_string!(""),
+            )
+        };
+        mode_energetic_item.setState(NSControlStateValueOn);
+        mode_lazy_item.setState(NSControlStateValueOff);
+        mode_wonderer_item.setState(NSControlStateValueOff);
+
+        let mode_menu = NSMenu::initWithTitle(mtm.alloc::<NSMenu>(), ns_string!("Mode"));
+        mode_menu.setAutoenablesItems(false);
+        mode_menu.addItem(&mode_energetic_item);
+        mode_menu.addItem(&mode_lazy_item);
+        mode_menu.addItem(&mode_wonderer_item);
+
+        let mode_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                ns_string!("Mode"),
+                None,
+                ns_string!(""),
+            )
+        };
+        mode_item.setSubmenu(Some(&mode_menu));
+
         let quit_item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 mtm.alloc::<NSMenuItem>(),
@@ -318,6 +452,9 @@ impl AppController {
         menu.addItem(&off_item);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.addItem(&sound_item);
+        menu.addItem(&tail_item);
+        menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.addItem(&mode_item);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         menu.addItem(&quit_item);
         status_item.setMenu(Some(&menu));
@@ -331,10 +468,17 @@ impl AppController {
             on_item,
             off_item,
             sound_item,
+            default_tail_item,
+            plume_tail_item,
             quit_item,
+            mode_energetic_item,
+            mode_lazy_item,
+            mode_wonderer_item,
             state: RefCell::new(State {
                 enabled,
                 sound,
+                plume,
+                mode,
                 frame: frame.array(),
             }),
             snap_ticks: Cell::new(0),
@@ -351,7 +495,12 @@ impl AppController {
                 &controller.ivars().on_item,
                 &controller.ivars().off_item,
                 &controller.ivars().sound_item,
+                &controller.ivars().default_tail_item,
+                &controller.ivars().plume_tail_item,
                 &controller.ivars().quit_item,
+                &controller.ivars().mode_energetic_item,
+                &controller.ivars().mode_lazy_item,
+                &controller.ivars().mode_wonderer_item,
             ] {
                 item.setTarget(Some(target));
             }
@@ -360,6 +509,7 @@ impl AppController {
 
         if enabled {
             controller.start_polling();
+            controller.on_tick();
             controller.ivars().window.orderFrontRegardless();
         }
         controller
@@ -400,6 +550,31 @@ impl AppController {
         } else {
             NSControlStateValueOff
         });
+        let (default_mark, plume_mark) = if st.plume {
+            (NSControlStateValueOff, NSControlStateValueOn)
+        } else {
+            (NSControlStateValueOn, NSControlStateValueOff)
+        };
+        ivars.default_tail_item.setState(default_mark);
+        ivars.plume_tail_item.setState(plume_mark);
+        // Mode radio checkmarks: only the active one is On
+        match st.mode {
+            Mode::Energetic => {
+                ivars.mode_energetic_item.setState(NSControlStateValueOn);
+                ivars.mode_lazy_item.setState(NSControlStateValueOff);
+                ivars.mode_wonderer_item.setState(NSControlStateValueOff);
+            }
+            Mode::Lazy => {
+                ivars.mode_energetic_item.setState(NSControlStateValueOff);
+                ivars.mode_lazy_item.setState(NSControlStateValueOn);
+                ivars.mode_wonderer_item.setState(NSControlStateValueOff);
+            }
+            Mode::Wonderer => {
+                ivars.mode_energetic_item.setState(NSControlStateValueOff);
+                ivars.mode_lazy_item.setState(NSControlStateValueOff);
+                ivars.mode_wonderer_item.setState(NSControlStateValueOn);
+            }
+        }
     }
 
     fn persist(&self) {
@@ -407,6 +582,8 @@ impl AppController {
         let defaults = NSUserDefaults::standardUserDefaults();
         defaults.setBool_forKey(st.enabled, ns_string!(DEFAULT_ENABLED_KEY));
         defaults.setBool_forKey(st.sound, ns_string!(SOUND_ENABLED_KEY));
+        defaults.setBool_forKey(st.plume, ns_string!(PLUME_TAIL_KEY));
+        defaults.setInteger_forKey(st.mode.index(), ns_string!(MODE_KEY));
     }
 
     fn set_enabled(&self, enabled: bool) {
@@ -442,6 +619,32 @@ impl AppController {
         self.refresh_menu();
     }
 
+    fn set_plume(&self, plume: bool) {
+        {
+            let mut st = self.ivars().state.borrow_mut();
+            if st.plume == plume {
+                return;
+            }
+            st.plume = plume;
+        }
+        self.persist();
+        self.refresh_menu();
+        self.on_tick();
+    }
+
+    fn set_mode(&self, mode: Mode) {
+        {
+            let mut st = self.ivars().state.borrow_mut();
+            if st.mode == mode {
+                return;
+            }
+            st.mode = mode;
+        }
+        self.persist();
+        self.refresh_menu();
+        self.on_tick();
+    }
+
     fn eval_js(&self, script: &str) {
         let js = NSString::from_str(script);
         unsafe {
@@ -451,7 +654,6 @@ impl AppController {
         }
     }
 
-    /// Keep the overlay covering every display; called while enabled.
     fn sync_screen_frame(&self, mtm: MainThreadMarker) -> Rect {
         let frame = current_screen_frame(mtm);
         let changed = {
@@ -486,8 +688,6 @@ impl AppController {
             return;
         };
         let now = Instant::now();
-        // Mouse state still polls at 60 Hz. Refresh display geometry and resend
-        // unchanged input once a second so a newly loaded page can initialize.
         let refresh = ivars
             .last_refresh
             .get()
@@ -502,11 +702,17 @@ impl AppController {
         let mouse = NSEvent::mouseLocation();
         let (x, y) = local_pointer(frame, mouse.x, mouse.y);
         let buttons = NSEvent::pressedMouseButtons();
-        let sound = ivars.state.borrow().sound;
-        let input = (x, y, buttons, sound);
+        let (sound, plume, mode) = {
+            let state = ivars.state.borrow();
+            (state.sound, state.plume, state.mode)
+        };
+
+        // The overlay owns mode behavior (lazy lag and Perlin-noise wandering),
+        // so the host just forwards the raw pointer and selected mode.
+        let input = (x, y, buttons, sound, plume, mode);
         if refresh || ivars.last_input.get() != Some(input) {
             ivars.last_input.set(Some(input));
-            self.eval_js(&input_script(x, y, buttons, sound));
+            self.eval_js(&input_script(x, y, buttons, sound, plume, mode));
         }
         self.maybe_snapshot();
     }
@@ -537,9 +743,7 @@ impl AppController {
             let image = unsafe { &*image };
             let wrote = image
                 .TIFFRepresentation()
-                .map(|tiff| {
-                    tiff.writeToFile_atomically(&NSString::from_str(&path), true)
-                })
+                .map(|tiff| tiff.writeToFile_atomically(&NSString::from_str(&path), true))
                 .unwrap_or(false);
             eprintln!("CAT_CURSOR_SNAPSHOT: wrote={wrote} path={path}");
         });
@@ -609,7 +813,6 @@ fn resolve_web_dir() -> PathBuf {
     if fallback.join("overlay.html").is_file() {
         return fallback;
     }
-    // Last resort: preserve a path so WebKit reports a normal load failure.
     fallback
 }
 
@@ -622,6 +825,7 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
+    // Kept alive by the repeating NSTimer scheduled in AppController::new.
     let _controller = AppController::new(mtm);
 
     app.run();
@@ -690,13 +894,26 @@ mod tests {
     }
 
     #[test]
-    fn input_script_carries_pointer_buttons_and_sound() {
-        let s = input_script(640.126, 420.004, 1, true);
+    fn input_script_carries_pointer_buttons_preferences_and_mode() {
+        let s = input_script(640.126, 420.004, 1, true, false, Mode::Wonderer);
         assert_eq!(
             s,
-            "window.__catInput&&window.__catInput(640.13,420.00,1,1,1);"
+            "window.__catInput&&window.__catInput(640.13,420.00,1,1,1,0,2);"
         );
-        assert!(input_script(0.0, 0.0, 0, false).ends_with(",0,1,0);"));
+        let s = input_script(0.0, 0.0, 0, false, true, Mode::Lazy);
+        assert_eq!(
+            s,
+            "window.__catInput&&window.__catInput(0.00,0.00,0,1,0,1,1);"
+        );
+    }
+
+    #[test]
+    fn mode_indices_round_trip_and_default_to_energetic() {
+        for mode in [Mode::Energetic, Mode::Lazy, Mode::Wonderer] {
+            assert_eq!(Mode::from_index(mode.index()), mode);
+        }
+        assert_eq!(Mode::from_index(-1), Mode::Energetic);
+        assert_eq!(Mode::from_index(3), Mode::Energetic);
     }
 
     #[test]

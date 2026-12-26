@@ -314,7 +314,7 @@
         T = aq(lA(0, y * y - p * p));
       return { knee: Qq(Qq(o, a, p), h, T), paw: e };
     }
-    function cA(o) {
+    function cA(o, plumeTail = false) {
       const Q = o,
         y = gV(Q.root),
         F = tA(Q.pelvis.x, Q.pelvis.y, Q.pelvis.z),
@@ -426,7 +426,14 @@
       const TA = [y.pt(gA)],
         NA = Q.root.y,
         Cq = cq(O.ground == null ? 1 : O.ground, 0, 1),
-        K = (Yq) => LA(fA.tailR0, fA.tailR1, Math.pow(Yq / H, 0.9));
+        K = (Yq) => {
+          const fraction = Yq / H;
+          const base = LA(fA.tailR0, fA.tailR1, Math.pow(fraction, 0.9));
+          if (!plumeTail) return base;
+          // Widen the middle and taper back to the original root and tip.
+          return base + 6.8 * Math.pow(Math.max(0, z($A * fraction)), 1.15) *
+            (0.55 + 0.75 * fraction);
+        };
       Cq && (TA[0].y = lA(TA[0].y, LA(TA[0].y, NA + K(0), Cq)));
       let sA = 0,
         dA = y.dir(tA(-a.x, 0, -a.z));
@@ -2427,7 +2434,7 @@
       }
       const X = G > 3,
         A = X ? 1 : 2,
-        e = cA(Q);
+        e = cA(Q, F.plumeTail);
       return (
         YA(e, Q, !1),
         o.save(),

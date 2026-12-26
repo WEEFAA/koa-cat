@@ -2,7 +2,10 @@
  *
  * The native host owns a click-through desktop window and polls the pointer
  * with NSEvent (no event taps, no accessibility permission). It pushes input
- * into this page through window.__catInput(x, y, buttons, on, sound).
+ * into this page through window.__catInput(x, y, buttons, on, sound, plume, mode).
+ *
+ * Modes: 0 energetic (direct follow), 1 lazy (lagged follow),
+ * 2 wonderer (energetic on mouse movement, Perlin-noise wandering when idle).
  *
  * Everything else — the cat engine, rendering, and audio — stays local here.
  */
@@ -221,10 +224,86 @@
     return { setSound, setActive, meow, paw, change, frame };
   })();
 
+  // ── Perlin noise for the Wonderer wander path ─────────────────────────
+  // Classic 2D gradient noise with a fixed permutation table, so the wander
+  // is deterministic, smooth, and entirely local (no Math.random flicker).
+  const PERM = new Uint8Array(512);
+  {
+    const p = [
+      151, 160, 137, 91, 90, 15, 131, 13, 201, 95, 96, 53, 194, 233, 7, 225, 140, 36,
+      103, 30, 69, 142, 8, 99, 37, 240, 21, 10, 23, 190, 6, 148, 247, 120, 234, 75, 0,
+      26, 197, 62, 94, 252, 219, 203, 117, 35, 11, 32, 57, 177, 33, 88, 237, 149, 56,
+      87, 174, 20, 125, 136, 171, 168, 68, 175, 74, 165, 71, 134, 139, 48, 27, 166, 77,
+      146, 158, 231, 83, 111, 229, 122, 60, 211, 133, 230, 220, 105, 92, 41, 55, 46,
+      245, 40, 244, 102, 143, 54, 65, 25, 63, 161, 1, 216, 80, 73, 209, 76, 132, 187,
+      208, 89, 18, 169, 200, 196, 135, 130, 116, 188, 159, 86, 164, 100, 109, 198, 173,
+      186, 3, 64, 52, 217, 226, 250, 124, 123, 5, 202, 38, 147, 118, 126, 255, 82, 85,
+      212, 207, 206, 59, 227, 47, 16, 58, 17, 182, 189, 28, 42, 223, 183, 170, 213, 119,
+      248, 152, 2, 44, 154, 163, 70, 221, 153, 101, 155, 167, 43, 172, 9, 129, 22, 39,
+      253, 19, 98, 108, 110, 79, 113, 224, 232, 178, 185, 112, 104, 218, 246, 97, 228,
+      251, 34, 242, 193, 238, 210, 144, 12, 191, 179, 162, 241, 81, 51, 145, 235, 249,
+      14, 239, 107, 49, 192, 214, 31, 181, 199, 106, 157, 184, 84, 204, 176, 115, 121,
+      50, 45, 127, 4, 150, 254, 138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141,
+      128, 195, 78, 66, 215, 61, 156, 180,
+    ];
+    for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+  }
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  function grad(hash, x, y) {
+    switch (hash & 7) {
+      case 0:
+        return x + y;
+      case 1:
+        return x - y;
+      case 2:
+        return -x + y;
+      case 3:
+        return -x - y;
+      case 4:
+        return x;
+      case 5:
+        return -x;
+      case 6:
+        return y;
+      default:
+        return -y;
+    }
+  }
+  function perlin2(x, y) {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const X = xi & 255;
+    const Y = yi & 255;
+    const xf = x - xi;
+    const yf = y - yi;
+    const u = fade(xf);
+    const v = fade(yf);
+    const aa = PERM[PERM[X] + Y];
+    const ab = PERM[PERM[X] + Y + 1];
+    const ba = PERM[PERM[X + 1] + Y];
+    const bb = PERM[PERM[X + 1] + Y + 1];
+    const x1 = lerp(grad(aa, xf, yf), grad(ba, xf - 1, yf), u);
+    const x2 = lerp(grad(ab, xf, yf - 1), grad(bb, xf - 1, yf - 1), u);
+    return lerp(x1, x2, v);
+  }
+
   // ── Cat controller & renderer ──────────────────────────────────────────
+  const MODE_ENERGETIC = 0;
+  const MODE_LAZY = 1;
+  const MODE_WONDERER = 2;
+  // Lazy: exponential ease (seconds) capped below the run gait threshold.
+  const LAZY_TAU = 0.35;
+  const LAZY_MAX_SPEED = 150; // px/s
+  // Wonderer: wait for a brief mouse pause, then wander at a walking pace.
+  const WONDER_IDLE_MS = 900;
+  const WANDER_MIN_SPEED = 65; // px/s
+  const WANDER_MAX_SPEED = 115; // px/s (still below the controller's run speed)
+
   let width = 1;
   let height = 1;
   let enabled = false;
+  let plumeTail = false;
   let controller = null;
   let lastButtons = 0;
   let leftGesture = null;
@@ -232,6 +311,17 @@
   let lastAnim = null;
   let animationFrame = null;
   let resting = false;
+  let mode = MODE_ENERGETIC;
+  let mouseX = 0;
+  let mouseY = 0;
+  let lastMouseMove = 0;
+  let lazyX = 0;
+  let lazyY = 0;
+  let wanderX = 0;
+  let wanderY = 0;
+  let wanderActive = false;
+  let sentX = 0;
+  let sentY = 0;
   // Include the largest pose, shadow, and effects at the desktop pet scale.
   const SURFACE_SIZE = 512;
 
@@ -278,8 +368,31 @@
       x: c.x - left,
       y: c.y - top,
       scale: c.scale,
+      plumeTail,
       view: [-left, -top, width - left, height - top],
     });
+  }
+
+  function normalizeMode(value) {
+    value = value | 0;
+    return value === MODE_LAZY || value === MODE_WONDERER ? value : MODE_ENERGETIC;
+  }
+
+  function feedPointer(x, y, now) {
+    if (!controller) return;
+    controller.pointerMove(x, y, now);
+    sentX = x;
+    sentY = y;
+  }
+
+  function anchorModePointers(x, y, active) {
+    sentX = x;
+    sentY = y;
+    lazyX = x;
+    lazyY = y;
+    wanderX = x;
+    wanderY = y;
+    wanderActive = !!active;
   }
 
   function enable(x, y) {
@@ -300,6 +413,12 @@
     controller.on("meow", (e) => Sound.meow(e.loud));
     controller.on("state", (e) => Sound.change(e.state, e.prev));
     Sound.setActive(true);
+    mouseX = px;
+    mouseY = py;
+    lastMouseMove = performance.now();
+    lastButtons = 0;
+    leftGesture = null;
+    anchorModePointers(px, py, false);
     // Paint one frame immediately so the cat is visible on the very first tick.
     const c = controller.update(1 / 60, performance.now());
     draw(c);
@@ -313,6 +432,7 @@
     canvas.width = canvas.height = 1;
     leftGesture = null;
     lastAnim = null;
+    wanderActive = false;
     Sound.setActive(false);
     if (controller) {
       controller.pointerLeave();
@@ -320,26 +440,60 @@
     }
   }
 
-  window.__catInput = function (x, y, buttons, on, sound) {
+  window.__catInput = function (x, y, buttons, on, sound, plume, nextMode) {
+    const now = performance.now();
     Sound.setSound(!!sound);
+    plumeTail = !!plume;
+    const next = normalizeMode(nextMode);
     if (!on) {
+      mode = next;
       if (enabled) disable();
       return;
     }
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const cur = buttons | 0;
     if (!enabled || !controller) {
+      mode = next;
       enable(x, y);
       lastButtons = cur;
       return;
     }
-    const now = performance.now();
+    const modeChanged = next !== mode;
     const px = clamp(x, 0, width);
     const py = clamp(y, 0, height);
-    resting = false;
-    controller.pointerMove(px, py, now);
+    const moved = Math.hypot(px - mouseX, py - mouseY) > 0.01;
     const prev = lastButtons;
+    if (modeChanged) {
+      // Anchor synthetic pointers to the last pointer the controller saw.
+      lazyX = sentX;
+      lazyY = sentY;
+      wanderX = sentX;
+      wanderY = sentY;
+      wanderActive = false;
+      lastMouseMove = now;
+      mode = next;
+    }
+    mouseX = px;
+    mouseY = py;
+    resting = false;
+    if (moved || cur !== 0 || cur !== prev) lastMouseMove = now;
     lastButtons = cur;
+
+    if (mode === MODE_ENERGETIC) {
+      feedPointer(px, py, now);
+    } else if (cur !== 0 || modeChanged) {
+      // Buttons and mode switches take effect at the real cursor immediately.
+      feedPointer(px, py, now);
+      anchorModePointers(px, py, false);
+      lastMouseMove = now;
+    } else if (mode === MODE_WONDERER && moved) {
+      // Energetic following whenever the mouse actually moves.
+      feedPointer(px, py, now);
+      anchorModePointers(px, py, false);
+    }
+    // Lazy without buttons eases toward the cursor in stepMode(); an idle
+    // Wonderer starts its Perlin wander there once the pause is long enough.
+
     const fresh = cur & ~prev;
     if ((fresh & 1) && !(cur & 6)) {
       leftGesture = { x: px, y: py, dragging: false };
@@ -348,11 +502,15 @@
       if (leftGesture?.dragging) controller.drop();
       leftGesture = null;
       controller.press(cur & 4 || (cur & 3) === 3 ? "both" : "right", px, py, now);
+      anchorModePointers(px, py, false);
     }
     if (!leftGesture) return;
     if (!(cur & 1)) {
       if (leftGesture.dragging) controller.drop();
-      else controller.press("left", leftGesture.x, leftGesture.y, now);
+      else {
+        controller.press("left", leftGesture.x, leftGesture.y, now);
+        anchorModePointers(leftGesture.x, leftGesture.y, false);
+      }
       leftGesture = null;
     } else if (
       !leftGesture.dragging &&
@@ -366,6 +524,66 @@
     if (enabled) disable();
   };
 
+  // Advance the synthetic pointer for Lazy and Wonderer modes. Runs from the
+  // animation loop so idle Rust polls (which only fire on input changes) still
+  // let the cat lag behind the cursor or wander around on its own.
+  function stepMode(now, dt) {
+    if (!controller) return;
+    if (mode === MODE_LAZY) {
+      if (lastButtons !== 0) return;
+      const dx = mouseX - lazyX;
+      const dy = mouseY - lazyY;
+      if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) {
+        lazyX = mouseX;
+        lazyY = mouseY;
+      } else {
+        const k = 1 - Math.exp(-dt / LAZY_TAU);
+        let sx = dx * k;
+        let sy = dy * k;
+        const cap = LAZY_MAX_SPEED * dt;
+        const step = Math.hypot(sx, sy);
+        if (step > cap) {
+          sx *= cap / step;
+          sy *= cap / step;
+        }
+        lazyX += sx;
+        lazyY += sy;
+      }
+      if (lazyX !== sentX || lazyY !== sentY) feedPointer(lazyX, lazyY, now);
+      return;
+    }
+    if (mode !== MODE_WONDERER) return;
+    if (lastButtons !== 0) {
+      lastMouseMove = now;
+      wanderActive = false;
+      return;
+    }
+    if (now - lastMouseMove < WONDER_IDLE_MS) return;
+    if (!wanderActive) {
+      wanderActive = true;
+      wanderX = sentX;
+      wanderY = sentY;
+    }
+    const t = now / 1000;
+    const angle = perlin2(t * 0.12, 17.31) * Math.PI * 2;
+    let vx = Math.cos(angle);
+    let vy = Math.sin(angle);
+    const marginX = Math.max(1, Math.min(120, width * 0.18));
+    const marginY = Math.max(1, Math.min(100, height * 0.18));
+    if (wanderX < marginX) vx += ((marginX - wanderX) / marginX) * 2.2;
+    else if (wanderX > width - marginX)
+      vx -= ((wanderX - (width - marginX)) / marginX) * 2.2;
+    if (wanderY < marginY) vy += ((marginY - wanderY) / marginY) * 2.2;
+    else if (wanderY > height - marginY)
+      vy -= ((wanderY - (height - marginY)) / marginY) * 2.2;
+    const len = Math.hypot(vx, vy) || 1;
+    const pace = clamp(0.5 + 0.5 * perlin2(t * 0.19, 53.7), 0, 1);
+    const speed = WANDER_MIN_SPEED + (WANDER_MAX_SPEED - WANDER_MIN_SPEED) * pace;
+    wanderX = clamp(wanderX + (vx / len) * speed * dt, 0, width);
+    wanderY = clamp(wanderY + (vy / len) * speed * dt, 0, height);
+    feedPointer(wanderX, wanderY, now);
+  }
+
   function frame(now) {
     animationFrame = null;
     if (!enabled || !controller) return;
@@ -375,7 +593,9 @@
     // Allow a little display-clock jitter around the target interval.
     if (lastAnim !== null && elapsed < interval - 1) return;
     lastAnim = now;
-    const c = controller.update(Math.min(elapsed / 1000, 0.05), now);
+    const dt = Math.min(elapsed / 1000, 0.05);
+    stepMode(now, dt);
+    const c = controller.update(dt, now);
     resting = c.state === "idle" || c.state === "sit" || c.state === "sleep";
     Sound.frame(c.state);
     draw(c);

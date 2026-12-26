@@ -7,13 +7,18 @@ Build the menu bar app with Rust and the Xcode Command Line Tools.
 open "dist/Cat Cursor.app"
 ```
 
-Use **On** or **Off** from the Cat Cursor menu bar icon. Move the pointer to
-lead the black cat, click to make it swat, or hold the left button and move to
-make it grab on. Release the button to drop it. The overlay passes mouse input
-through to the app underneath. The macOS app runs with local resources and
-requires neither npm nor a server.
+Use **On** or **Off** from the Cat Cursor menu bar icon. Under **Tail**, choose
+**Default** or **Plume**. Under **Mode**, choose **Energetic** (direct pointer
+following), **Lazy** (eases behind the pointer at a slower pace), or
+**Wonderer** (follows energetically when the pointer moves, then wanders around
+the screen with Perlin noise when the pointer rests). The app remembers your
+choices. Move the pointer to lead the black cat, click to make it swat, or hold
+the left button and move to make it grab on. Release the button to drop it. The
+overlay passes mouse input through to the app underneath. The macOS app runs
+with local resources and requires neither npm nor a server.
 
-Run `cargo test` for the native tests.
+Run `cargo test` for the native tests and `npm test` for the overlay/engine
+tests.
 
 ## Browser development tools
 
@@ -145,9 +150,10 @@ The engine modules attach `CatPose`, `CatRig`, `CatClips`, and `CatController` t
 
 ## Verification
 
-`npm test` runs 31 tests and currently passes all of them:
+`npm test` runs 34 tests and currently passes all of them:
 
 - **Engine (7 tests):** pose defaults/merge/angle interpolation; the exact 16 clip names and metadata; finite poses for every clip across all eight directions; default/locked coat registry; drawing every frame of every clip for black and orange cats (892 drawn frames) and a smoke draw of all 16 clips for every registered coat rig; controller API shape.
+- **Overlay (3 tests):** desktop drag-grab/drop and click/swat gestures plus the plume tail flag; Lazy mode eases toward the cursor with a bounded speed and settles when caught up; Wonderer follows moving input directly, wanders smoothly within screen bounds after the idle delay, and resumes direct following on the next mouse move.
 - **Static audit (9 tests):** built bundle contains current source modules; no `http(s)://`, protocol-relative URLs, upstream domains, or upstream identifiers in shipped files; no networking, remote-code-loading, cookie, service-worker, iframe, or permission APIs in `app.js`; local-only script/style/asset references; local `@font-face` rules exist; fonts/images are valid; full UI surface IDs present; no dependencies; no `.env`.
 - **Server (15 tests):** loopback-only ephemeral bind; strict CSP and hardening headers; correct MIME types and cache headers; HEAD; blocks source, tests, scripts, references, dotfiles, config, and encoded/raw traversal paths; rejects non-GET/HEAD with `405`; meta CSP matches header CSP; unit checks for path resolution; exported server factory.
 
